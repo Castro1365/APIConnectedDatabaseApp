@@ -1,0 +1,104 @@
+﻿@page "/"
+@using APIConnectedDatabaseApp.Models
+@inject APIConnectedDatabaseApp.Services.IApiService Api
+@inject APIConnectedDatabaseApp.Data.IRepository<Post> Repo
+
+<h1>API-Connected Database App</h1>
+
+<p>
+    <button @onclick="FetchSaveThenLoad" disabled="@Busy">
+        @(Busy ? "Working..." : "Fetch and Save Data")
+    </button>
+
+    <button @onclick="ClearLocal" disabled="@Busy" style="margin-left:0.5rem;">
+        Clear Local DB
+    </button>
+</p>
+
+@if (!string.IsNullOrWhiteSpace(Status))
+{
+    <p><em>@Status</em></p>
+}
+
+@if (Items?.Count > 0)
+{
+    <p><strong>Loaded from SQLite:</strong> @Items.Count item(s)</p>
+    <ul>
+        @foreach (var p in Items)
+        {
+            <li style="margin-bottom:0.8rem;">
+                <strong>@p.id</strong> — @p.title
+                <div style="font-size:0.9em;color:gray">userId=@p.userId</div>
+                <div>@p.body</div>
+            </li>
+        }
+    </ul>
+}
+else
+{
+    <p>No data loaded yet.</p>
+}
+
+@code {
+    private bool Busy;
+    private string? Status;
+    private List<Post> Items = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Repo.InitializeAsync();
+        Items = await Repo.GetAllAsync();
+    }
+
+    private async Task FetchSaveThenLoad()
+    {
+        Busy = true;
+        Status = "Fetching from API...";
+        StateHasChanged();
+
+        try
+        {
+            var fromApi = await Api.GetPostsAsync();
+            Status = $"Fetched {fromApi.Count} items. Saving to SQLite...";
+            StateHasChanged();
+
+            await Repo.InsertAllAsync(fromApi);
+
+            Status = "Reading back from SQLite...";
+            StateHasChanged();
+
+            Items = await Repo.GetAllAsync();
+            Status = $"Done. Loaded {Items.Count} item(s) from SQLite.";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+
+    private async Task ClearLocal()
+    {
+        Busy = true;
+        Status = "Clearing local DB...";
+        Items.Clear();
+        StateHasChanged();
+
+        try
+        {
+            await Repo.ClearAsync();
+            Status = "Local DB cleared. (0 items)";
+        }
+        catch (Exception ex)
+        {
+            Status = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            Busy = false;
+        }
+    }
+}
